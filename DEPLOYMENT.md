@@ -3,7 +3,7 @@
 ## Repository Structure (Verified)
 - **Root (`/`):** Monorepo scripts (`npm run dev`, `npm run build`, `npm test`) + [render.yaml](./render.yaml)
 - **Backend (`server/`):** Express 4 + TypeScript + `node:sqlite` + Multer + `@google/generative-ai`
-  - Build: `npm install && npm run build` (`tsc` → `dist/server.js`)
+  - Build: `npm install --include=dev && npm run build` (`tsc` → `dist/server.js`)
   - Start: `npm start` (`node dist/server.js`, listens on `0.0.0.0:${PORT || 5000}`)
   - Health Check: `GET /health`
 - **Frontend (`client/`):** React 19 + TypeScript + Vite 6 + Tailwind v4 + Leaflet + Recharts
@@ -33,7 +33,7 @@ CivicSense currently stores data in **SQLite (`civicsense.db` in WAL mode)** and
 3. If creating manually (without Blueprint):
    - **Root Directory:** `server`
    - **Runtime:** `Node`
-   - **Build Command:** `npm install && npm run build`
+   - **Build Command:** `npm install --include=dev && npm run build`
    - **Start Command:** `npm start`
    - **Health Check Path:** `/health`
    - **Plan:** `Starter` (required for Persistent Disk)
