@@ -551,13 +551,14 @@ export const updateIssueStatus = async (req: AuthRequest, res: Response) => {
 
     // If an afterImage is attached and moving to VERIFICATION_PENDING or RESOLVED, run AI comparison
     if (afterImage && (newStatus === 'VERIFICATION_PENDING' || newStatus === 'RESOLVED')) {
+      const uploadsBase = process.env.UPLOADS_DIR ? path.resolve(process.env.UPLOADS_DIR) : path.join(process.cwd(), 'uploads');
       const localAfter =
         afterImage.startsWith('/uploads/')
-          ? path.join(process.cwd(), afterImage.replace('/uploads/', 'uploads/'))
+          ? path.join(uploadsBase, path.basename(afterImage))
           : undefined;
       const localBefore =
         issue.image.startsWith('/uploads/')
-          ? path.join(process.cwd(), issue.image.replace('/uploads/', 'uploads/'))
+          ? path.join(uploadsBase, path.basename(issue.image))
           : undefined;
 
       const aiCheck = await compareRepairImagesWithAI({

@@ -1,70 +1,104 @@
-# CivicSense Deployment Guide
+# CivicSense Production Deployment Guide (Vercel + Render)
+
+## Repository Structure (Verified)
+- **Root (`/`):** Monorepo scripts (`npm run dev`, `npm run build`, `npm test`) + [render.yaml](./render.yaml)
+- **Backend (`server/`):** Express 4 + TypeScript + `node:sqlite` + Multer + `@google/generative-ai`
+  - Build: `npm install && npm run build` (`tsc` → `dist/server.js`)
+  - Start: `npm start` (`node dist/server.js`, listens on `0.0.0.0:${PORT || 5000}`)
+  - Health Check: `GET /health`
+- **Frontend (`client/`):** React 19 + TypeScript + Vite 6 + Tailwind v4 + Leaflet + Recharts
+  - Build: `npm install && npm run build` (`tsc -b && vite build` → `dist/`)
+  - SPA Rewrite: [client/vercel.json](./client/vercel.json) & [client/public/_redirects](./client/public/_redirects)
 
 ## Prerequisites
-- **Node.js 22.5+ or 24+** (required for built-in `node:sqlite`)
-- Optional: Google Gemini API key (`GEMINI_API_KEY`) for live Vision & Copilot inference
+- **Node.js 24+** on Render (`NODE_VERSION=24` set in `render.yaml`) — required for built-in `node:sqlite`.
+- GitHub repo pushed: `https://github.com/prasadsuryawanshi185-crypto/visionCivic1.0.git`
 
 ---
 
-## 1. Backend Deployment (Render / Railway / Fly.io)
+## Storage Recommendation (Important — Avoid Ephemeral Data Loss!)
+CivicSense currently stores data in **SQLite (`civicsense.db` in WAL mode)** and uploaded photos in **local disk (`uploads/`)**.
+- **Do NOT deploy to Render Free Tier without persistent storage** if you need submitted complaints/uploads to survive restarts — Render Free disks are **ephemeral** and wipe on every redeploy/restart.
+- **Simplest Reliable Hackathon Option (Recommended):**
+  Use **Render Starter Web Service + 1 GB Persistent Disk** mounted at `/var/data`, configured automatically by [render.yaml](./render.yaml):
+  - `DATA_DIR=/var/data/db` → stores `civicsense.db` persistently
+  - `UPLOADS_DIR=/var/data/uploads` → stores uploaded images persistently
+- **Zero-Cost Alternative (If Free Tier Only):** Keep the demo stable using the seeded dataset + **Reset Demo Data** button before judging, and plan to migrate SQLite → PostgreSQL/Neon/Supabase and uploads → Cloudinary/R2/GCS for long-term persistence.
 
-1. Point the service root directory to `server/`.
-2. **Build Command:** `npm install && npm run build`
-3. **Start Command:** `npm start`
-4. **Environment Variables:**
-   | Variable | Required | Description |
-   |---|---|---|
-   | `NODE_ENV` | Yes | `production` |
-   | `PORT` | Auto | Provided by host (default `5000`) |
-   | `JWT_SECRET` | **Yes** | Strong random 32+ char secret (never reuse dev default) |
-   | `CLIENT_ORIGIN` | **Yes** | Deployed frontend URL (e.g. `https://civicsense.vercel.app`) |
-   | `GEMINI_API_KEY` | Optional | Enables live `gemini-2.0-flash` Vision & Copilot (labeled demo fallback otherwise) |
-5. **Persistent Disk (Important):** Mount a persistent volume to `server/data` (for `civicsense.db`, `.db-wal`, `.db-shm`) and `server/uploads` (for uploaded images), or data resets on container redeploy.
-6. Verify deployment via `GET /health` → `{ "status": "online", "database": "sqlite (node:sqlite)" }`.
+---
+
+## Step 1: Deploy Backend on Render
+1. Go to [render.com](https://render.com) → Sign in with GitHub.
+2. Click **New + → Blueprint** (recommended — auto-reads `render.yaml`) **OR** **New + → Web Service** and select `prasadsuryawanshi185-crypto/visionCivic1.0`.
+3. If creating manually (without Blueprint):
+   - **Root Directory:** `server`
+   - **Runtime:** `Node`
+   - **Build Command:** `npm install && npm run build`
+   - **Start Command:** `npm start`
+   - **Health Check Path:** `/health`
+   - **Plan:** `Starter` (required for Persistent Disk)
+   - **Persistent Disk:** Name `civicsense-storage`, Mount Path `/var/data`, Size `1 GB`
+4. Add Backend Environment Variables in Render **Environment**:
+   | Variable | Value |
+   |---|---|
+   | `NODE_ENV` | `production` |
+   | `NODE_VERSION` | `24` |
+   | `DATA_DIR` | `/var/data/db` |
+   | `UPLOADS_DIR` | `/var/data/uploads` |
+   | `GEMINI_MODEL` | `gemini-3.8-flash` |
+   | `GEMINI_API_KEY` | *(your Google AI Studio key — rotated if shared previously)* |
+   | `JWT_SECRET` | *(click Generate or paste a strong 32+ char secret)* |
+   | `CLIENT_ORIGIN` | *(add after Step 2, e.g. `https://<your-vercel-app>.vercel.app`)* |
+5. Click **Create / Deploy**. Wait for status **Live**.
+6. Verify: open `https://<your-render-service>.onrender.com/health` and confirm `"status": "online"` and `"geminiConfigured": true`.
+
+---
+
+## Step 2: Deploy Frontend on Vercel
+1. Go to [vercel.com](https://vercel.com) → Sign in with GitHub.
+2. Click **Add New → Project** → Import `prasadsuryawanshi185-crypto/visionCivic1.0`.
+3. Configure Project Settings:
+   - **Framework Preset:** `Vite`
+   - **Root Directory:** `client`
+   - **Build Command:** `npm run build`
+   - **Output Directory:** `dist`
+4. Add Environment Variable:
+   | Variable | Value |
+   |---|---|
+   | `VITE_API_URL` | `https://<your-render-service>.onrender.com/api` *(include `/api`, no trailing slash)* |
+5. Click **Deploy**.
+6. Copy the live Vercel URL (`https://<your-vercel-app>.vercel.app`) and paste it into Render's **`CLIENT_ORIGIN`** env var (triggers a quick backend redeploy if needed).
+
+---
+
+## Step 3: Post-Deployment Verification Checklist
+- [ ] Frontend loads cleanly at your Vercel URL (no 404 on deep routes like `/authority/copilot` or `/issues/CIV-1042`).
+- [ ] Backend `GET /health` returns `"status": "online"`, `"environment": "production"`, `"geminiConfigured": true`.
+- [ ] Login works with demo accounts & new citizen registration works.
+- [ ] Complaint submission + image upload persists across a browser refresh and renders via `<render-url>/uploads/...`.
+- [ ] Gemini Vision classification, before/after comparison, and AI Copilot return live responses (`isDemoMode: false`).
+- [ ] OpenStreetMap Leaflet tiles and Recharts graphs load without console errors.
+- [ ] Public transparency dashboard (`/transparency`), Authority (`/authority`), Citizen (`/citizen`), and Contractor (`/contractor`) load real backend data.
+
+---
 
 ### SQLite Backup & Local Upload Storage Limitations
-- **Why WAL Mode:** `civicsense.db` runs in `PRAGMA journal_mode = WAL;` for safe concurrent reads during writes. Never copy only `civicsense.db` while the server is actively writing without flushing/snapshotting.
-- **Safe Backup Procedure:**
-  - *Using SQLite CLI (recommended, online-safe):*
-    ```bash
-    sqlite3 server/data/civicsense.db ".backup '/backups/civicsense-$(date +%F).db'"
-    ```
-  - *Cold backup:* Stop the Node server, then copy `server/data/civicsense.db*` and `server/uploads/`.
-  - *Restore:* Stop the server, replace `server/data/civicsense.db`, remove stale `-wal`/`-shm` files, and restart.
-- **Single-Instance & File Upload Limitations:**
-  - SQLite suits a single-node hackathon or municipal pilot server; multi-replica horizontal scaling requires migrating to PostgreSQL/PostGIS.
-  - Local `uploads/` files are served from disk (`10MB` max, MIME-filtered for JPG/PNG/WEBP/GIF). For multi-instance deployments or CDN caching, move uploads to GCS/S3/R2 and store signed/public object URLs instead.
+- **WAL Mode:** `civicsense.db` runs in `PRAGMA journal_mode = WAL;` for safe concurrent reads during writes.
+- **Online Backup:** `sqlite3 /var/data/db/civicsense.db ".backup '/backups/civicsense-$(date +%F).db'"`
+- **Cold Backup:** Stop the service, copy `/var/data/db/civicsense.db*` and `/var/data/uploads/`.
+- **Single-Instance Limit:** SQLite suits a single-node pilot; multi-replica scaling requires PostgreSQL/PostGIS + object storage (GCS/S3/R2).
 
----
+### Production Security Checklist
+- [ ] Rotate `GEMINI_API_KEY` if previously shared in chat/logs.
+- [ ] Strong `JWT_SECRET` set in Render.
+- [ ] `CLIENT_ORIGIN` restricted to your exact Vercel domain.
+- [ ] HTTPS enabled (automatic on Vercel & Render).
+- [ ] Guard or disable `/api/admin/reset-demo` before public municipal launch.
 
-## 2. Frontend Deployment (Vercel / Netlify)
-
-1. Point the project root directory to `client/`.
-2. **Build Command:** `npm run build`
-3. **Output Directory:** `dist`
-4. **Environment Variable:**
-   - `VITE_API_URL=https://<your-backend-domain>/api`
-5. **SPA Rewrites:** Add a rewrite so deep routes (`/authority/copilot`, `/issues/CIV-1042`, etc.) serve `index.html`:
-   - **Vercel (`client/vercel.json`):** `{ "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }] }`
-   - **Netlify (`client/public/_redirects`):** `/* /index.html 200`
-
----
-
-## 3. Production Security Checklist
-- [ ] Set a strong `JWT_SECRET` (rotate if compromised).
-- [ ] Restrict `CLIENT_ORIGIN` to the exact production frontend domain.
-- [ ] Serve behind HTTPS only.
-- [ ] Disable or guard `/api/admin/reset-demo` before real public municipal rollout.
-- [ ] Replace local `uploads/` disk storage with object storage (GCS / S3) for horizontal scaling.
-- [ ] Add SMTP email provider (`nodemailer` / Resend) for email notifications and password resets.
-
----
-
-## 4. Known Prototype Limitations
-- **AI Demo Fallback:** When `GEMINI_API_KEY` is unset, Gemini Vision, before/after comparison, and AI Copilot use clearly labeled deterministic fallback engines.
-- **Predictive Risk Heuristic:** Uses transparent rule-based calculations over historical complaints + weather rather than a trained/validated ML forecasting model.
-- **Historical Trend Baseline:** May–Aug entries in `resolutionTrend` on `DashboardStats` are baseline demo figures; September and all ward health, contractor, cluster, priority, and risk metrics are computed live from SQLite.
-- **Budgets & Weather Scenarios:** Municipal budgets are simulated demo data; weather supports both live Open-Meteo telemetry and labeled demo scenarios.
-- **Turn-by-Turn Alternate Routing:** Emergency Route Protection identifies nearby hospital/fire-station obstructions within `1.5km` and advises control-room rerouting, without integrating a paid turn-by-turn routing engine.
-- **Password Reset Email:** Returns a demo reset token in JSON instead of dispatching SMTP email.
-- **Browser APIs:** Web Speech voice reporting (EN/HI/MR), geolocation prompts, and responsive mobile layouts require manual browser/device testing.
+### Known Prototype Limitations
+- **Predictive Risk Heuristic:** Transparent rule-based scoring over complaints + weather (not a trained ML model).
+- **Historical Trend Baseline:** May–Aug entries in `resolutionTrend` are baseline demo values; September and all KPIs/health/scorecards/clusters/risks come live from SQLite.
+- **Budgets & Weather Scenarios:** Budgets are simulated; weather supports live Open-Meteo sync + labeled demo scenarios.
+- **Emergency Alternate Routing:** Obstruction warning only (no paid turn-by-turn routing API connected).
+- **Password Reset Email:** Demo token returned in JSON (no SMTP provider configured).
+- **Browser APIs:** Microphone Web Speech (EN/HI/MR), geolocation prompts, and offline reconnect sync should be checked on your presentation laptop/browser.

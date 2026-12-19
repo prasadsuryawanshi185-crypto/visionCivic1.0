@@ -15,9 +15,35 @@ import {
   WorkOrder,
 } from '../types';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
+const BACKEND_ORIGIN = API_BASE.startsWith('http') ? API_BASE.replace(/\/api$/, '') : '';
 const TOKEN_KEY = 'civicsense_token';
 const OFFLINE_KEY = 'civicsense_offline_drafts';
+
+/** Resolves relative /uploads/... URLs against the deployed backend origin (cross-origin Vercel → Render). */
+export function resolveMediaUrl(url?: string): string {
+  if (!url) return '';
+  if (url.startsWith('/uploads/') && BACKEND_ORIGIN) {
+    return `${BACKEND_ORIGIN}${url}`;
+  }
+  return url;
+}
+
+function hydrateIssueMedia(issue: Issue): Issue {
+  return {
+    ...issue,
+    image: resolveMediaUrl(issue.image),
+    images: (issue.images || []).map((u) => resolveMediaUrl(u)),
+    afterImage: issue.afterImage ? resolveMediaUrl(issue.afterImage) : undefined,
+    verification: issue.verification
+      ? {
+          ...issue.verification,
+          beforeImage: issue.verification.beforeImage ? resolveMediaUrl(issue.verification.beforeImage) : undefined,
+          afterImage: issue.verification.afterImage ? resolveMediaUrl(issue.verification.afterImage) : undefined,
+        }
+      : undefined,
+  };
+}
 
 export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);
@@ -156,24 +182,27 @@ export async function fetchIssues(params?: Record<string, string | undefined>): 
   }
   const query = new URLSearchParams(clean).toString();
   const res = await apiRequest<{ data: Issue[] }>(`/issues${query ? `?${query}` : ''}`);
-  return res.data;
+  return res.data.map(hydrateIssueMedia);
 }
 export async function fetchIssueById(id: string): Promise<Issue> {
   const res = await apiRequest<{ data: Issue }>(`/issues/${id}`);
-  return res.data;
+  return hydrateIssueMedia(res.data);
 }
 export async function uploadImagesApi(files: File[]): Promise<string[]> {
   const fd = new FormData();
   files.forEach((f) => fd.append('images', f));
   const res = await apiRequest<{ data: { urls: string[] } }>('/upload', { method: 'POST', body: fd });
-  return res.data.urls;
+  return res.data.urls.map(resolveMediaUrl);
 }
 export async function analyzeImageFile(file?: File, hint?: string): Promise<AIAnalysisResult> {
   const formData = new FormData();
   if (file) formData.append('image', file);
   if (hint) formData.append('hint', hint);
   const res = await apiRequest<{ data: AIAnalysisResult }>('/analyze', { method: 'POST', body: formData });
-  return res.data;
+  return {
+    ...res.data,
+    uploadedUrl: res.data.uploadedUrl ? resolveMediaUrl(res.data.uploadedUrl) : undefined,
+  };
 }
 export async function previewPriorityApi(payload: {
   category: string;
@@ -191,7 +220,11 @@ export async function previewPriorityApi(payload: {
   return res.data;
 }
 export async function submitIssueReport(issueData: Record<string, unknown>): Promise<{ data: Issue; clustering: any; repeatFailure: any; creditsAwarded: number }> {
-  return apiRequest('/issues', { method: 'POST', body: JSON.stringify(issueData) });
+  const res = await apiRequest<{ data: Issue; clustering: any; repeatFailure: any; creditsAwarded: number }>('/issues', {
+    method: 'POST',
+    body: JSON.stringify(issueData),
+  });
+  return { ...res, data: hydrateIssueMedia(res.data) };
 }
 export async function updateIssueStatus(
   id: string,
@@ -203,14 +236,14 @@ export async function updateIssueStatus(
     method: 'PATCH',
     body: JSON.stringify(body),
   });
-  return res.data;
+  return hydrateIssueMedia(res.data);
 }
 export async function verifyRepairDecisionApi(id: string, decision: 'APPROVE' | 'REOPEN', notes?: string): Promise<Issue> {
   const res = await apiRequest<{ data: Issue }>(`/issues/${id}/verify`, {
     method: 'POST',
     body: JSON.stringify({ decision, notes }),
   });
-  return res.data;
+  return hydrateIssueMedia(res.data);
 }
 
 // --- Stats & Intelligence ---
@@ -239,7 +272,7 @@ export async function detectVehicleFrameApi(file?: File, hint?: string, location
   if (locationName) fd.append('locationName', locationName);
   if (wardId) fd.append('wardId', wardId);
   const res = await apiRequest<{ data: any }>('/vehicle-detect', { method: 'POST', body: fd });
-  return res.data;
+  return { ...res.data, image: resolveMediaUrl(res.data?.image) };
 }
 
 // --- Operations ---
