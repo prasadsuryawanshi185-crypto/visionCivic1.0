@@ -72,7 +72,7 @@ export const ReportPage: React.FC = () => {
         latitude: 12.9716,
         longitude: 77.5946,
       });
-      setSubmittedIssue(created);
+      setSubmittedIssue(created.data);
     } catch (err) {
       console.error('Error submitting issue:', err);
     } finally {

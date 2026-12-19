@@ -1,247 +1,331 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
-import { fetchIssueById } from '../services/api';
-import { Issue } from '../types';
-import { RepairVerificationCard } from '../components/RepairVerificationCard';
+import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   MapPin,
   Clock,
   Users,
-  ShieldAlert,
   Building2,
-  AlertCircle,
-  CheckCircle2,
-  Activity,
-  Zap,
-  Layers,
-  Sparkles,
+  ShieldAlert,
+  GitBranch,
+  AlertTriangle,
+  Wrench,
+  TrendingUp,
 } from 'lucide-react';
+import { Contractor, Department, Issue } from '../types';
+import { fetchIssueById, fetchReferenceData, updateIssueStatus } from '../services/api';
+import {
+  LoadingState,
+  ModalDialog,
+  PriorityPill,
+  SectionCard,
+  SeverityBadge,
+  StatusBadge,
+} from '../components/ui/Primitives';
+import { RepairVerificationCard } from '../components/RepairVerificationCard';
+import { useAuth } from '../context/AuthContext';
 
 export const IssueDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [issue, setIssue] = useState<Issue | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [contractors, setContractors] = useState<Contractor[]>([]);
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [selDept, setSelDept] = useState('');
+  const [selCtr, setSelCtr] = useState('');
+  const [selStatus, setSelStatus] = useState('ASSIGNED');
+  const [assignNotes, setAssignNotes] = useState('');
+  const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadIssue() {
-      if (!id) return;
-      try {
-        const data = await fetchIssueById(id);
-        setIssue(data);
-      } catch (err) {
-        setError(`Issue #${id} not found.`);
-      } finally {
-        setLoading(false);
-      }
-    }
-    loadIssue();
+    if (!id) return;
+    setLoading(true);
+    Promise.all([fetchIssueById(id), fetchReferenceData()])
+      .then(([iss, ref]) => {
+        setIssue(iss);
+        setDepartments(ref.departments);
+        setContractors(ref.contractors);
+        setSelDept(iss.departmentId);
+        setSelCtr(iss.contractorId || '');
+        setSelStatus(iss.status);
+      })
+      .finally(() => setLoading(false));
   }, [id]);
 
-  if (loading) {
+  if (loading) return <LoadingState label={`Loading complaint ${id}...`} />;
+  if (!issue) {
     return (
-      <div className="max-w-5xl mx-auto py-20 text-center space-y-4">
-        <div className="animate-spin h-10 w-10 border-4 border-cyan-500 border-t-transparent rounded-full mx-auto"></div>
-        <p className="text-slate-400 text-sm font-medium">Fetching Incident #{id} from Municipal Database...</p>
+      <div className="max-w-md mx-auto py-16 text-center space-y-3">
+        <h2 className="text-xl font-bold text-slate-900">Complaint Not Found</h2>
+        <button onClick={() => navigate(-1)} className="px-4 py-2 rounded-lg bg-[#0B1220] text-white text-xs font-semibold">Go Back</button>
       </div>
     );
   }
 
-  if (error || !issue) {
-    return (
-      <div className="max-w-md mx-auto py-20 text-center space-y-4">
-        <AlertCircle className="h-12 w-12 text-red-400 mx-auto" />
-        <h2 className="text-xl font-bold text-white">Incident Not Found</h2>
-        <p className="text-sm text-slate-400">{error || 'The requested issue ID does not exist.'}</p>
-        <button
-          onClick={() => navigate('/dashboard')}
-          className="px-4 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold hover:bg-slate-700"
-        >
-          Return to Command Center
-        </button>
-      </div>
-    );
-  }
+  const handleAssignSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setActionError(null);
+    try {
+      const updated = await updateIssueStatus(issue.id, {
+        departmentId: selDept,
+        contractorId: selCtr || null,
+        status: selStatus,
+        notes: assignNotes || 'Updated assignment from issue workspace.',
+      });
+      setIssue(updated);
+      setAssignOpen(false);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update assignment.');
+    }
+  };
+
+  const handleEscalate = async () => {
+    setActionError(null);
+    try {
+      const nextLevel = Math.min(4, issue.escalationLevel + 1);
+      const updated = await updateIssueStatus(issue.id, {
+        escalationLevel: nextLevel,
+        notes: `Escalated to Level ${nextLevel} authority via escalation ladder.`,
+      });
+      setIssue(updated);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to escalate complaint.');
+    }
+  };
+
+  const hoursRemaining = Math.round((new Date(issue.slaDeadline).getTime() - Date.now()) / 3600000);
 
   return (
-    <div className="max-w-5xl mx-auto py-6 space-y-8">
-      {/* Top Back Navigation */}
-      <div className="flex items-center justify-between">
-        <Link
-          to="/dashboard"
-          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 transition-all"
-        >
-          <ArrowLeft className="h-4 w-4" /> Back to Command Center
-        </Link>
-        <span className="text-xs font-mono text-slate-400">
-          Created: {new Date(issue.createdAt).toLocaleDateString()}
-        </span>
+    <div className="max-w-6xl mx-auto py-4 px-2 sm:px-4 space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <button onClick={() => navigate(-1)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">
+          <ArrowLeft className="h-4 w-4" /> Back
+        </button>
+        {user?.role === 'AUTHORITY' && (
+          <div className="flex gap-2">
+            <button onClick={handleEscalate} className="px-3.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold hover:bg-amber-100">
+              Escalate (Lvl {issue.escalationLevel}/4)
+            </button>
+            <button onClick={() => setAssignOpen(true)} className="px-4 py-1.5 rounded-lg bg-[#0B1220] text-white text-xs font-semibold hover:bg-slate-800">
+              Assign / Update Status
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* HEADER BAR */}
-      <div className="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-6 shadow-2xl space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-3xl font-extrabold text-white">{issue.type}</h1>
-              <span className="text-sm font-mono text-cyan-400 bg-cyan-950 px-2.5 py-1 rounded-full border border-cyan-800 font-bold">
-                #{issue.id}
-              </span>
+      {actionError && (
+        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 shrink-0" /> {actionError}
+        </div>
+      )}
+
+      {/* Main Header Card */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-xs space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">{issue.id}</span>
+              <SeverityBadge severity={issue.severity} />
+              <StatusBadge status={issue.status} />
+              {issue.warrantyFlag && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-600 text-white">WARRANTY BREACH</span>
+              )}
+              {issue.isRepeatFailure && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">REPEAT FAILURE</span>
+              )}
             </div>
-            <p className="text-sm text-slate-300 font-medium flex items-center gap-1.5 mt-1">
-              <MapPin className="h-4 w-4 text-emerald-400" /> {issue.locationName} ({issue.zone})
+            <h1 className="text-2xl font-extrabold text-slate-900 mt-1">{issue.title}</h1>
+            <p className="text-xs text-slate-600 flex items-center gap-1.5">
+              <MapPin className="h-3.5 w-3.5 text-teal-600" /> {issue.address} ({issue.wardName})
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span
-              className={`text-xs font-extrabold uppercase px-3 py-1.5 rounded-full ${
-                issue.severity === 'CRITICAL'
-                  ? 'bg-red-950/80 text-red-400 border border-red-800'
-                  : issue.severity === 'HIGH'
-                  ? 'bg-orange-950/80 text-orange-400 border border-orange-800'
-                  : 'bg-yellow-950/80 text-yellow-400 border border-yellow-800'
-              }`}
-            >
-              {issue.severity} Severity
-            </span>
-
-            <span className="text-xs font-bold uppercase px-3 py-1.5 rounded-full bg-cyan-950/80 text-cyan-300 border border-cyan-800">
-              {issue.status.replace('_', ' ')}
-            </span>
+          <div className="text-right">
+            <div className="text-[11px] font-semibold uppercase text-slate-500">Public Impact Priority</div>
+            <div className="flex items-center justify-end gap-2 mt-1">
+              <PriorityPill score={issue.priorityScore} />
+              <span className="text-sm font-bold text-slate-800">/100 ({issue.priorityLevel})</span>
+            </div>
+            <div className={`text-[11px] font-semibold mt-1 ${hoursRemaining < 0 ? 'text-red-600' : 'text-slate-500'}`}>
+              {hoursRemaining < 0 ? `SLA Overdue by ${Math.abs(Math.round(hoursRemaining / 24))}d` : `SLA Due in ${hoursRemaining}h`}
+            </div>
           </div>
         </div>
 
-        {/* METRICS STRIP */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-2">
-          <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-            <span className="text-[11px] text-slate-400 block font-semibold uppercase">AI Priority Score</span>
-            <div className="flex items-baseline gap-1 mt-1">
-              <span className="text-2xl font-extrabold text-red-400 font-mono">{issue.priorityScore}</span>
-              <span className="text-xs text-slate-500 font-bold">/100 ({issue.priorityLevel})</span>
-            </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="text-slate-500 font-medium flex items-center gap-1"><Users className="h-3.5 w-3.5" /> Clustered Reports</div>
+            <div className="text-lg font-extrabold text-slate-900 mt-0.5">{issue.reports}</div>
           </div>
-
-          <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-            <span className="text-[11px] text-slate-400 block font-semibold uppercase">Clustered Reports</span>
-            <div className="flex items-center gap-2 mt-1">
-              <Users className="h-5 w-5 text-indigo-400" />
-              <span className="text-2xl font-extrabold text-slate-100">{issue.reports} Reports</span>
-            </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="text-slate-500 font-medium flex items-center gap-1"><Clock className="h-3.5 w-3.5" /> Pending Age</div>
+            <div className="text-lg font-extrabold text-slate-900 mt-0.5">{issue.ageInDays} days</div>
           </div>
-
-          <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-            <span className="text-[11px] text-slate-400 block font-semibold uppercase">Age Unresolved</span>
-            <div className="flex items-center gap-2 mt-1">
-              <Clock className="h-5 w-5 text-amber-400" />
-              <span className="text-2xl font-extrabold text-slate-100">{issue.ageInDays} Days</span>
-            </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="text-slate-500 font-medium flex items-center gap-1"><Building2 className="h-3.5 w-3.5" /> Department</div>
+            <div className="text-xs font-bold text-slate-900 mt-1 truncate">{issue.department}</div>
           </div>
-
-          <div className="bg-slate-950 p-3.5 rounded-xl border border-slate-800">
-            <span className="text-[11px] text-slate-400 block font-semibold uppercase">Assigned Department</span>
-            <div className="flex items-center gap-2 mt-1 text-xs font-bold text-slate-200">
-              <Building2 className="h-4 w-4 text-cyan-400 shrink-0" />
-              <span className="line-clamp-1">{issue.department}</span>
-            </div>
+          <div className="p-3 rounded-lg bg-slate-50 border border-slate-100">
+            <div className="text-slate-500 font-medium flex items-center gap-1"><Wrench className="h-3.5 w-3.5" /> Contractor</div>
+            <div className="text-xs font-bold text-slate-900 mt-1 truncate">{issue.contractorName || 'Unassigned'}</div>
           </div>
         </div>
       </div>
 
-      {/* PRIORITY EXPLANATION CARD */}
-      <div className="bg-gradient-to-r from-cyan-950/40 to-slate-900 p-5 rounded-2xl border border-cyan-800/60 shadow-xl flex items-start gap-3.5">
-        <Zap className="h-6 w-6 text-cyan-400 shrink-0 mt-0.5" />
-        <div className="space-y-1">
-          <span className="text-xs font-extrabold text-cyan-400 uppercase tracking-wider block">
-            Priority Engine Intelligence Rationale
-          </span>
-          <p className="text-xs text-slate-200 font-medium leading-relaxed">
-            {issue.priorityExplanation}
-          </p>
-        </div>
-      </div>
-
-      {/* TWO COLUMN DETAILS: IMAGE & TECHNICAL DIAGNOSTIC */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        {/* Left: Original Defect Image & AI Detection */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-4">
-          <h3 className="font-bold text-slate-100 text-sm flex items-center justify-between">
-            Original Citizen Defect Capture
-            <span className="text-xs font-mono text-cyan-400 bg-cyan-950 px-2 py-0.5 rounded border border-cyan-800">
-              {Math.round(issue.confidence * 100)}% Confidence
-            </span>
-          </h3>
-          <div className="rounded-xl overflow-hidden border border-slate-800 bg-slate-950 h-64">
-            <img src={issue.image} alt={issue.type} className="h-full w-full object-cover" />
-          </div>
-          <div className="space-y-2 text-xs">
-            <span className="font-bold text-slate-300 block uppercase">Technical Inspection Note</span>
-            <p className="text-slate-400 bg-slate-950 p-3 rounded-xl border border-slate-800 leading-relaxed">
-              {issue.description}
-            </p>
-          </div>
-        </div>
-
-        {/* Right: Recommended Action & Risk Factors */}
-        <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-5 space-y-5 flex flex-col justify-between">
-          <div className="space-y-4">
-            <h3 className="font-bold text-slate-100 text-sm">Dispatched Action Plan</h3>
-            <div className="p-3.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1">
-              <span className="text-[11px] text-cyan-400 font-bold uppercase">Recommended Field Action</span>
-              <p className="text-xs text-slate-200 font-medium">{issue.recommendedAction}</p>
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-300 uppercase">Assessed Hazards & Risks</span>
-              <div className="space-y-2">
-                {issue.riskFactors.map((risk, idx) => (
-                  <div key={idx} className="p-2.5 rounded-lg bg-red-950/20 border border-red-900/40 text-xs text-red-300 flex items-start gap-2">
-                    <ShieldAlert className="h-4 w-4 text-red-400 shrink-0 mt-0.5" />
-                    <span>{risk}</span>
-                  </div>
-                ))}
+      {/* Priority Breakdown */}
+      <SectionCard title="Transparent 8-Factor Priority Breakdown" subtitle={issue.priorityExplanation}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          {issue.priorityBreakdown.map((b) => (
+            <div key={b.key} className="p-3 rounded-lg border border-slate-200 bg-slate-50/60 space-y-1.5">
+              <div className="flex justify-between text-xs font-bold text-slate-800">
+                <span>{b.label}</span>
+                <span className="font-mono">{b.score}/{b.maxScore}</span>
               </div>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-indigo-950/30 border border-indigo-900/50 flex items-center justify-between text-xs text-indigo-300">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <Layers className="h-3.5 w-3.5 text-indigo-400" /> Spatial Cluster Buffer: 50 meters
-            </span>
-            <span className="font-mono text-[10px] text-indigo-400">17 Reports Merged</span>
-          </div>
-        </div>
-      </div>
-
-      {/* TIMELINE SECTION */}
-      <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-6 space-y-6">
-        <h3 className="font-extrabold text-slate-100 text-base flex items-center gap-2">
-          Incident Audit Timeline
-          <span className="text-xs text-slate-400 font-normal">({issue.timeline.length} Events Logged)</span>
-        </h3>
-
-        <div className="relative border-l-2 border-slate-800 ml-4 space-y-6 pl-6">
-          {issue.timeline.map((event, idx) => (
-            <div key={idx} className="relative group">
-              <div className="absolute -left-[31px] top-0.5 h-4 w-4 rounded-full bg-cyan-500 border-4 border-slate-900 group-hover:scale-125 transition-transform"></div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-extrabold text-cyan-400">{event.label}</span>
-                  <span className="text-[10px] font-mono text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                    {event.date}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 font-medium mt-1">{event.description}</p>
+              <div className="h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                <div className="h-full bg-blue-600 rounded-full" style={{ width: `${Math.round((b.score / Math.max(1, b.maxScore)) * 100)}%` }} />
               </div>
+              <p className="text-[11px] text-slate-500">{b.detail}</p>
             </div>
           ))}
         </div>
+      </SectionCard>
+
+      {/* Media + Root Cause + Impact */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <SectionCard title="Defect Evidence & Inspection Notes" subtitle={`AI Classification Confidence: ${Math.round(issue.confidence * 100)}%`}>
+          <div className="space-y-4">
+            <img src={issue.image} alt={issue.title} className="h-60 w-full object-cover rounded-xl border border-slate-200" />
+            <p className="text-xs text-slate-700 leading-relaxed">{issue.description}</p>
+            <div className="p-3 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-900">
+              <strong>Recommended Action:</strong> {issue.recommendedAction}
+            </div>
+            {issue.riskFactors.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-bold uppercase text-slate-500">Assessed Safety Risks</div>
+                {issue.riskFactors.map((r, i) => (
+                  <div key={i} className="text-xs text-red-800 bg-red-50 border border-red-100 rounded-lg px-3 py-1.5 flex items-center gap-2">
+                    <ShieldAlert className="h-3.5 w-3.5 text-red-600 shrink-0" /> {r}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </SectionCard>
+
+        <div className="space-y-6">
+          {issue.citizenImpact && (
+            <SectionCard title="Citizen Impact Estimator" subtitle="Modeled proxy estimate — not an exact census count">
+              <div className="space-y-2 text-xs">
+                <div className="flex items-baseline gap-2">
+                  <TrendingUp className="h-4 w-4 text-blue-600" />
+                  <span className="text-2xl font-extrabold text-slate-900">
+                    {issue.citizenImpact.estimatedAffectedMin.toLocaleString()} – {issue.citizenImpact.estimatedAffectedMax.toLocaleString()}
+                  </span>
+                  <span className="text-slate-500">estimated citizens affected</span>
+                </div>
+                <p className="text-slate-600">{issue.citizenImpact.methodology}</p>
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">{issue.citizenImpact.uncertaintyNote}</p>
+              </div>
+            </SectionCard>
+          )}
+
+          {issue.rootCause && (
+            <SectionCard
+              title="Root-Cause Intelligence"
+              action={
+                <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${issue.rootCause.status === 'Confirmed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+                  {issue.rootCause.status} ({Math.round(issue.rootCause.confidence * 100)}%)
+                </span>
+              }
+            >
+              <div className="space-y-2 text-xs">
+                <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <GitBranch className="h-4 w-4 text-teal-600" /> {issue.rootCause.suspectedCause}
+                </div>
+                <p className="text-slate-600"><strong>Inspection:</strong> {issue.rootCause.suggestedInspection}</p>
+                <p className="text-slate-600"><strong>Preventive Action:</strong> {issue.rootCause.preventiveRecommendation}</p>
+                <div className="text-[11px] text-slate-500 font-mono">
+                  Supporting IDs: {issue.rootCause.supportingComplaintIds.join(', ')}
+                </div>
+              </div>
+            </SectionCard>
+          )}
+
+          {issue.nearbyAssets && issue.nearbyAssets.length > 0 && (
+            <SectionCard title="Nearby Critical Facilities">
+              <div className="space-y-2">
+                {issue.nearbyAssets.map((a) => (
+                  <div key={a.name} className="flex items-center justify-between text-xs border border-slate-100 rounded-lg px-3 py-2 bg-slate-50">
+                    <div>
+                      <span className="font-bold text-slate-800">{a.name}</span>
+                      <span className="ml-2 text-[10px] uppercase text-slate-500">{a.type.replace('_', ' ')}</span>
+                    </div>
+                    <span className="font-mono font-bold text-slate-700">{a.distanceMeters}m</span>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+        </div>
       </div>
 
-      {/* AI REPAIR VERIFICATION CARD SECTION */}
-      <RepairVerificationCard issue={issue} onUpdate={(updated) => setIssue(updated)} />
+      {/* Visual Status Timeline */}
+      <SectionCard title="Complaint Status Timeline" subtitle={`${issue.timeline.length} logged audit events`}>
+        <div className="relative border-l-2 border-slate-200 ml-3 pl-6 space-y-5">
+          {issue.timeline.map((ev, idx) => (
+            <div key={idx} className="relative">
+              <div className="absolute -left-[31px] top-1 h-3.5 w-3.5 rounded-full bg-blue-600 border-2 border-white ring-2 ring-blue-100" />
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-900">{ev.label}</span>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">{ev.date}</span>
+                {ev.actor && <span className="text-[10px] text-slate-500">by {ev.actor}</span>}
+              </div>
+              <p className="text-xs text-slate-600 mt-1">{ev.description}</p>
+            </div>
+          ))}
+        </div>
+      </SectionCard>
+
+      {/* Repair Verification */}
+      <RepairVerificationCard issue={issue} onUpdate={setIssue} />
+
+      {/* Authority Assign Modal */}
+      <ModalDialog open={assignOpen} onClose={() => setAssignOpen(false)} title={`Manage Assignment — ${issue.id}`}>
+        <form onSubmit={handleAssignSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+            <select value={selStatus} onChange={(e) => setSelStatus(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+              {['SUBMITTED', 'AI_ANALYSED', 'UNDER_REVIEW', 'ASSIGNED', 'WORK_SCHEDULED', 'IN_PROGRESS', 'RESOLVED', 'VERIFICATION_PENDING', 'VERIFIED', 'REOPENED', 'REJECTED'].map((s) => (
+                <option key={s} value={s}>{s.replace(/_/g, ' ')}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Department</label>
+            <select value={selDept} onChange={(e) => setSelDept(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+              {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Contractor</label>
+            <select value={selCtr} onChange={(e) => setSelCtr(e.target.value)} className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white">
+              <option value="">Unassigned</option>
+              {contractors.map((c) => <option key={c.id} value={c.id}>{c.name} — {c.specialty}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Dispatch Notes</label>
+            <textarea rows={2} value={assignNotes} onChange={(e) => setAssignNotes(e.target.value)} placeholder="Instructions for crew or contractor..." className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg" />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" onClick={() => setAssignOpen(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold">Cancel</button>
+            <button type="submit" className="px-5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">Save Update</button>
+          </div>
+        </form>
+      </ModalDialog>
     </div>
   );
 };

@@ -1,6 +1,5 @@
-import { Issue } from '../types/index.js';
-
-export const mockIssues: Issue[] = [
+// Legacy CivicAI seed kept for reference; active seed lives in src/db/database.ts
+export const mockIssues: Array<Record<string, unknown>> = [
   {
     id: 'CIV-1042',
     type: 'Pothole',
