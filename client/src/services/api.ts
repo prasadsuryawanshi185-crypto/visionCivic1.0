@@ -15,7 +15,11 @@ import {
   WorkOrder,
 } from '../types';
 
-const API_BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/$/, '');
+const RAW_API_URL = (import.meta.env.VITE_API_URL || '/api').trim().replace(/\/+$/, '');
+const API_BASE =
+  RAW_API_URL === '/api' || RAW_API_URL.endsWith('/api')
+    ? RAW_API_URL
+    : `${RAW_API_URL}/api`;
 const BACKEND_ORIGIN = API_BASE.startsWith('http') ? API_BASE.replace(/\/api$/, '') : '';
 const TOKEN_KEY = 'civicsense_token';
 const OFFLINE_KEY = 'civicsense_offline_drafts';
